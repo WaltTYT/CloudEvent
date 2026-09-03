@@ -11,6 +11,9 @@ import lombok.Data;
 import java.io.Serializable;
 import java.time.LocalDateTime;
 
+/**
+ * 用户实体类
+ */
 @Data
 @JsonPropertyOrder({ "id", "username", "nickname", "email", "userPic", "createTime", "updateTime" })
 public class User implements Serializable {

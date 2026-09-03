@@ -11,6 +11,10 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.util.Map;
 
+/**
+ * 用户业务服务实现类
+ * 实现用户注册、信息查询和修改等功能
+ */
 @Service
 public class UserServiceImpl implements UserService {
     @Autowired
@@ -26,18 +30,27 @@ public class UserServiceImpl implements UserService {
         return userMapper.findById(id);
     }
 
+    /**
+     * 注册用户，对密码进行 MD5 加密后存入数据库
+     */
     @Override
     public void register(String username, String password) {
         String md5password = Md5Util.getMD5String(password);
         userMapper.add(username, md5password);
     }
 
+    /**
+     * 更新用户信息，设置更新时间
+     */
     @Override
     public void update(User user) {
         user.setUpdateTime(LocalDateTime.now());
         userMapper.update(user);
     }
 
+    /**
+     * 更新当前登录用户的头像
+     */
     @Override
     public void updateAvatar(String avatarUrl) {
         Map<String, Object> map = ThreadLocalUtil.get();
@@ -45,6 +58,9 @@ public class UserServiceImpl implements UserService {
         userMapper.updateAvatar(avatarUrl, id);
     }
 
+    /**
+     * 修改当前登录用户的密码
+     */
     @Override
     public void updatePwd(String new_pwd) {
         Map<String, Object> map = ThreadLocalUtil.get();

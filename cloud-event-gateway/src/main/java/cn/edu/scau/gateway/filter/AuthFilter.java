@@ -12,11 +12,18 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
+/**
+ * 网关鉴权过滤器
+ * 拦截所有请求，对需要认证的路径进行 JWT Token 校验
+ */
 @Component
 public class AuthFilter implements GlobalFilter, Ordered {
 
     private static final String KEY = "scau";
 
+    /**
+     * 请求过滤：放行登录/注册/静态资源，其余请求校验 JWT Token
+     */
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         ServerHttpRequest request = exchange.getRequest();
@@ -56,6 +63,9 @@ public class AuthFilter implements GlobalFilter, Ordered {
         }
     }
 
+    /**
+     * 设置过滤器优先级为最高
+     */
     @Override
     public int getOrder() {
         return -100;

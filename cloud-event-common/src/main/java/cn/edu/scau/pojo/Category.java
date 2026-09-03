@@ -8,6 +8,9 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.groups.Default;
 import lombok.Data;
 
+/**
+ * 文章分类实体类
+ */
 @Data
 public class Category {
     @NotNull(groups = Update.class)

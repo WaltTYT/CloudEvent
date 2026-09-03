@@ -11,11 +11,18 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * 分类业务服务实现类
+ * 实现分类的增删改查功能
+ */
 @Service
 public class CategoryServiceImpl implements CategoryService {
     @Autowired
     private CategoryMapper categoryMapper;
 
+    /**
+     * 新增分类，设置创建者、创建时间和更新时间
+     */
     @Override
     public void add(Category category) {
         category.setCreateTime(LocalDateTime.now());
@@ -26,6 +33,9 @@ public class CategoryServiceImpl implements CategoryService {
         categoryMapper.add(category);
     }
 
+    /**
+     * 查询当前用户的分类列表
+     */
     @Override
     public List<Category> list() {
         Map<String, Object> map = ThreadLocalUtil.get();
@@ -38,6 +48,9 @@ public class CategoryServiceImpl implements CategoryService {
         return categoryMapper.findById(id);
     }
 
+    /**
+     * 更新分类信息，设置更新时间
+     */
     @Override
     public void update(Category category) {
         category.setUpdateTime(LocalDateTime.now());

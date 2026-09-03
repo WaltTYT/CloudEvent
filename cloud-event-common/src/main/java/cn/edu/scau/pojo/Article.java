@@ -9,6 +9,9 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import lombok.Data;
 
+/**
+ * 文章实体类
+ */
 @Data
 public class Article implements Serializable {
     private static final long serialVersionUID = 1L;

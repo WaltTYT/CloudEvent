@@ -13,11 +13,18 @@ import org.springframework.web.servlet.HandlerInterceptor;
 
 import java.util.Map;
 
+/**
+ * 登录拦截器
+ * 验证请求携带的 JWT Token 是否有效，并将用户信息存入 ThreadLocal
+ */
 @Component
 public class LoginInterceptor implements HandlerInterceptor {
     @Autowired
     private StringRedisTemplate stringRedisTemplate;
 
+    /**
+     * 前置处理：验证 Token 有效性，通过后存入用户信息到 ThreadLocal
+     */
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
         String token = request.getHeader("Authorization");
@@ -36,6 +43,9 @@ public class LoginInterceptor implements HandlerInterceptor {
         }
     }
 
+    /**
+     * 请求完成后清理 ThreadLocal，防止内存泄漏
+     */
     @Override
     public void afterCompletion(HttpServletRequest request,
                                 HttpServletResponse response,

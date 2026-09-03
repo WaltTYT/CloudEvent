@@ -3,6 +3,10 @@ package cn.edu.scau.utils;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
+/**
+ * MD5 加密工具类
+ * 提供字符串 MD5 加密和密码校验功能
+ */
 public class Md5Util {
     protected static char hexDigits[] = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'};
 
@@ -17,10 +21,21 @@ public class Md5Util {
         }
     }
 
+    /**
+     * 对字符串进行 MD5 加密
+     * @param s 待加密字符串
+     * @return MD5 加密后的十六进制字符串
+     */
     public static String getMD5String(String s) {
         return getMD5String(s.getBytes());
     }
 
+    /**
+     * 校验密码是否与 MD5 值匹配
+     * @param password 明文密码
+     * @param md5PwdStr MD5 加密字符串
+     * @return 是否匹配
+     */
     public static boolean checkPassword(String password, String md5PwdStr) {
         String s = getMD5String(password);
         return s.equals(md5PwdStr);

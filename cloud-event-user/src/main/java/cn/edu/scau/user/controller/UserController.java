@@ -19,6 +19,10 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+/**
+ * 用户管理控制器
+ * 提供用户注册、登录、信息查询和修改等功能
+ */
 @Validated
 @RestController
 @RequestMapping("/user")
@@ -30,6 +34,12 @@ public class UserController {
     @Autowired
     private UserMessageService userMessageService;
 
+    /**
+     * 用户注册
+     * @param username 用户名（5-16位非空字符）
+     * @param password 密码（5-16位非空字符）
+     * @return 操作结果
+     */
     @PostMapping("/register")
     public Result register(@Pattern(regexp = "^\\S{5,16}$") String username,
                            @Pattern(regexp = "^\\S{5,16}$") String password) {
@@ -45,6 +55,12 @@ public class UserController {
         }
     }
 
+    /**
+     * 用户登录
+     * @param username 用户名
+     * @param password 密码
+     * @return JWT Token
+     */
     @PostMapping("/login")
     public Result<String> login(@Pattern(regexp = "^\\S{5,16}$") String username,
                                 @Pattern(regexp = "^\\S{5,16}$") String password) {
@@ -65,6 +81,10 @@ public class UserController {
         return Result.error("密码错误");
     }
 
+    /**
+     * 获取当前登录用户信息
+     * @return 用户信息
+     */
     @GetMapping("/userInfo")
     public Result<User> userinfo() {
         Map<String, Object> map = ThreadLocalUtil.get();
@@ -73,24 +93,45 @@ public class UserController {
         return Result.success(user);
     }
 
+    /**
+     * 更新用户信息
+     * @param user 用户信息（昵称、邮箱等）
+     * @return 操作结果
+     */
     @PutMapping("/update")
     public Result update(@RequestBody @Validated User user) {
         userService.update(user);
         return Result.success();
     }
 
+    /**
+     * 更新用户头像
+     * @param avatarUrl 头像 URL
+     * @return 操作结果
+     */
     @PatchMapping("/updateAvatar")
     public Result updateAvatar(@RequestParam @URL String avatarUrl) {
         userService.updateAvatar(avatarUrl);
         return Result.success();
     }
 
+    /**
+     * 根据 ID 查询用户（供远程调用）
+     * @param id 用户 ID
+     * @return 用户信息
+     */
     @GetMapping("/findById")
     public Result<User> findById(@RequestParam("id") Integer id) {
         User user = userService.findById(id);
         return Result.success(user);
     }
 
+    /**
+     * 修改密码
+     * @param params 包含 old_pwd, new_pwd, re_pwd 的参数
+     * @param token 请求头中的 Authorization Token
+     * @return 操作结果
+     */
     @PatchMapping("/updatePwd")
     public Result updatePwd(@RequestBody Map<String, String> params,
                             @RequestHeader("Authorization") String token) {
