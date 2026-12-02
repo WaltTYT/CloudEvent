@@ -71,7 +71,7 @@ CloudEvent/
 
 - JDK 21+
 - Maven 3.9+
-- Node.js 18+
+- Node.js 20.19+（Vite 8 要求，推荐 22 LTS）
 - MySQL 8.0+
 - Redis 3.2.100
 - RabbitMQ 4.2.4
@@ -152,17 +152,24 @@ npm run dev
 - 图片上传，返回 Nginx 可访问的 URL
 
 ### 消息队列
-- 文章发布、操作日志通过 RabbitMQ 异步通知
-- 用户注册、登录日志通过 RabbitMQ 异步通知
-- 文件上传通过 RabbitMQ 异步通知
 
-## 安全设计
+- 已定义 3 个 Direct Exchange、4 个队列，并在文章、用户、文件模块完成生产端发送；
+- 当前已落地的消费者只有文章操作日志队列 `article-log-queue`；
+- `article.publish`、`user.log`、`file.upload` 的消费端，以及 publisher confirm、消费重试、死信队列仍在补齐。
 
-- JWT Token 无状态认证，有效期 1 小时
-- Token 存储在 Redis 中，支持主动失效
-- 密码使用 MD5 加密存储
-- Spring Validation 参数校验
-- 网关层全局鉴权过滤器
-- 登录拦截器验证受保护路由
+## 核心链路
+
+1. **登录**：`user` 服务校验用户名与密码，签发 JWT，并把 Token 写入 Redis（有效期 1 小时）。
+2. **鉴权**：请求经 Gateway 的 `AuthFilter` 验签，用户信息写入 `X-User-Claims`；下游 `LoginInterceptor` 再查 Redis 确认 Token 有效。
+3. **文章列表**：`article` 服务用 PageHelper 分页查询，再通过 OpenFeign 调 `category` / `user` 服务填充分类名与作者名。
+4. **消息**：文章、用户、文件模块向 RabbitMQ 发送消息；目前仅文章操作日志有消费者。
+
+## 安全设计与已知限制
+
+- JWT 采用 HS256 签名，有效期 1 小时；登录成功后 Token 同时写入 Redis，登出或修改密码后删除，实现主动失效。
+- 网关 `AuthFilter` 统一校验 JWT，并把用户信息通过 `X-User-Claims` 透传给下游；业务服务的 `LoginInterceptor` 再校验 Redis 中 Token 是否存在，避免只信任签名。
+- 密码当前使用 **MD5 哈希（未加盐）** 存储，属于项目早期实现。生产环境应迁移到 **BCrypt / Argon2** 等带盐慢哈希，并增加登录失败次数限制；迁移时可在用户下次登录成功后按新算法重写密码。
+- JWT 密钥、数据库密码、RabbitMQ 凭据目前使用项目默认值，仅适合本地开发；公网部署前应改为环境变量或 Nacos 配置注入，并轮换默认值。
+- 参数校验使用 Spring Validation；网关统一鉴权，业务服务通过登录拦截器保护受保护路由。
 
 
