@@ -114,7 +114,13 @@ const handleUpdatePwd = async () => {
   router.push('/login')
 }
 
-onMounted(initInfo)
+onMounted(async () => {
+  // 直接刷新页面时 store 尚未加载用户信息，先补齐再回填表单
+  if (!userStore.user) {
+    await userStore.fetchUser()
+  }
+  initInfo()
+})
 </script>
 
 <template>
