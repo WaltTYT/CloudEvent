@@ -7,6 +7,7 @@ import cn.edu.scau.user.service.UserService;
 import cn.edu.scau.utils.JwtUtil;
 import cn.edu.scau.utils.Md5Util;
 import cn.edu.scau.utils.ThreadLocalUtil;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -26,6 +27,12 @@ import java.util.concurrent.TimeUnit;
 @RestController
 @RequestMapping("/user")
 public class UserController {
+    private static final int MAX_FAIL_PER_USER = 5;
+    private static final int MAX_FAIL_PER_IP = 20;
+    private static final long FAIL_WINDOW_SECONDS = 300L;
+    private static final String FAIL_USER_KEY = "login:fail:user:";
+    private static final String FAIL_IP_KEY = "login:fail:ip:";
+
     @Autowired
     private UserService userService;
     @Autowired
@@ -60,14 +67,29 @@ public class UserController {
      * @param password 密码
      * @return JWT Token
      */
+    /**
+     * 用户登录
+     * 按账号与来源 IP 两个维度限制失败次数，失败文案统一，避免暴露账号是否存在
+     * @param username 用户名
+     * @param password 密码
+     * @param request 用于获取来源 IP
+     * @return JWT Token
+     */
     @PostMapping("/login")
     public Result<String> login(@Pattern(regexp = "^\\S{5,16}$") String username,
-                                @Pattern(regexp = "^\\S{5,16}$") String password) {
+                                @Pattern(regexp = "^\\S{5,16}$") String password,
+                                HttpServletRequest request) {
+        String clientIp = resolveClientIp(request);
+        if (isLoginBlocked(username, clientIp)) {
+            return Result.error("尝试次数过多，请稍后重试");
+        }
         User u = userService.findByUsername(username);
         if (u == null) {
-            return Result.error("用户不存在");
+            recordLoginFailure(username, clientIp);
+            return Result.error("用户名或密码错误");
         }
         if (Md5Util.getMD5String(password).equals(u.getPassword())) {
+            clearUserFailures(username);
             Map<String, Object> claims = new HashMap<>();
             claims.put("id", u.getId());
             claims.put("username", u.getUsername());
@@ -77,7 +99,75 @@ public class UserController {
             userMessageService.sendUserLog(u, "login");
             return Result.success(token);
         }
-        return Result.error("密码错误");
+        recordLoginFailure(username, clientIp);
+        return Result.error("用户名或密码错误");
+    }
+
+    /**
+     * 解析客户端 IP：优先取 Nginx 传入的 X-Real-IP，其次 X-Forwarded-For 首段
+     * 服务端口不应直接对外暴露，否则该请求头可被伪造
+     */
+    private static String resolveClientIp(HttpServletRequest request) {
+        String realIp = request.getHeader("X-Real-IP");
+        if (StringUtils.hasText(realIp)) {
+            return realIp.trim();
+        }
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (StringUtils.hasText(forwarded)) {
+            return forwarded.split(",")[0].trim();
+        }
+        return request.getRemoteAddr();
+    }
+
+    /**
+     * 账号或来源 IP 任一维度达到失败上限即拒绝登录
+     */
+    private boolean isLoginBlocked(String username, String clientIp) {
+        return readFailCount(FAIL_USER_KEY + username) >= MAX_FAIL_PER_USER
+                || readFailCount(FAIL_IP_KEY + clientIp) >= MAX_FAIL_PER_IP;
+    }
+
+    private long readFailCount(String key) {
+        try {
+            String value = stringRedisTemplate.opsForValue().get(key);
+            return value == null ? 0L : Long.parseLong(value);
+        } catch (Exception e) {
+            // Redis 异常时不提前拦截，后续写 Token 会返回明确错误
+            return 0L;
+        }
+    }
+
+    /**
+     * 记录一次登录失败，账号与 IP 两个计数同时累加
+     */
+    private void recordLoginFailure(String username, String clientIp) {
+        increaseFailCount(FAIL_USER_KEY + username);
+        increaseFailCount(FAIL_IP_KEY + clientIp);
+    }
+
+    /**
+     * 累加失败次数，首次失败时设置窗口过期时间
+     */
+    private void increaseFailCount(String key) {
+        try {
+            Long count = stringRedisTemplate.opsForValue().increment(key);
+            if (count != null && count == 1L) {
+                stringRedisTemplate.expire(key, FAIL_WINDOW_SECONDS, TimeUnit.SECONDS);
+            }
+        } catch (Exception e) {
+            // 计数失败不影响登录主流程
+        }
+    }
+
+    /**
+     * 登录成功后清零该账号的失败计数；IP 计数按窗口自然过期
+     */
+    private void clearUserFailures(String username) {
+        try {
+            stringRedisTemplate.delete(FAIL_USER_KEY + username);
+        } catch (Exception e) {
+            // 清理失败时计数随窗口过期
+        }
     }
 
     /**
