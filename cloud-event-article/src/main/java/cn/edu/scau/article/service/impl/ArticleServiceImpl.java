@@ -247,6 +247,14 @@ public class ArticleServiceImpl implements ArticleService {
     }
 
     /**
+     * 统计指定分类下的文章数量，供分类服务删除前校验引用
+     */
+    @Override
+    public int countByCategory(Integer categoryId) {
+        return articleMapper.countByCategory(categoryId);
+    }
+
+    /**
      * 删除文章，以“文章 ID + 当前用户 ID”为条件执行，删除前查询文章信息用于发送操作日志消息
      */
     @Override

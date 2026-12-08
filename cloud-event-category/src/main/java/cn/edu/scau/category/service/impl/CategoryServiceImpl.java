@@ -1,7 +1,9 @@
 package cn.edu.scau.category.service.impl;
 
+import cn.edu.scau.category.feign.ArticleFeignClient;
 import cn.edu.scau.config.CacheKeys;
 import cn.edu.scau.pojo.Category;
+import cn.edu.scau.pojo.Result;
 import cn.edu.scau.category.mapper.CategoryMapper;
 import cn.edu.scau.category.service.CategoryService;
 import cn.edu.scau.utils.ThreadLocalUtil;
@@ -24,6 +26,9 @@ public class CategoryServiceImpl implements CategoryService {
 
     @Autowired
     private StringRedisTemplate stringRedisTemplate;
+
+    @Autowired
+    private ArticleFeignClient articleFeignClient;
 
     /**
      * 新增分类，设置创建者、创建时间和更新时间
@@ -71,17 +76,36 @@ public class CategoryServiceImpl implements CategoryService {
 
     /**
      * 删除分类，以“分类 ID + 当前用户 ID”为条件，防止越权删除；
-     * 删除成功后清除名称缓存
+     * 删除前确认该分类不再被文章引用，删除成功后清除名称缓存
      */
     @Override
     public boolean deleteById(Integer id) {
         Map<String, Object> map = ThreadLocalUtil.get();
         Integer userId = (Integer) map.get("id");
+        ensureNoArticleReferences(id);
         boolean deleted = categoryMapper.deleteById(id, userId) > 0;
         if (deleted) {
             evictCategoryName(id);
         }
         return deleted;
+    }
+
+    /**
+     * 校验分类是否仍被文章引用；引用存在或无法确认时均拒绝删除，避免留下悬空引用
+     */
+    private void ensureNoArticleReferences(Integer id) {
+        Result<Integer> result;
+        try {
+            result = articleFeignClient.countByCategory(id);
+        } catch (Exception e) {
+            throw new IllegalStateException("暂时无法确认该分类的引用关系，请稍后重试");
+        }
+        if (result == null || result.getData() == null) {
+            throw new IllegalStateException("暂时无法确认该分类的引用关系，请稍后重试");
+        }
+        if (result.getData() > 0) {
+            throw new IllegalStateException("该分类下仍有文章，无法删除");
+        }
     }
 
     /**

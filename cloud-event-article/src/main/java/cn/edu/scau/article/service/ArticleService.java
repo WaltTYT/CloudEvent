@@ -57,6 +57,13 @@ public interface ArticleService {
     boolean updateState(Integer id, String state);
 
     /**
+     * 统计指定分类下的文章数量
+     * @param categoryId 分类ID
+     * @return 文章数量
+     */
+    int countByCategory(Integer categoryId);
+
+    /**
      * 根据ID删除文章（仅限本人创建的文章）
      * @param id 文章ID
      * @return 是否删除成功

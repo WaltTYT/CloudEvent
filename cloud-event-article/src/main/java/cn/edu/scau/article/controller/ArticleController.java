@@ -122,6 +122,17 @@ public class ArticleController {
     }
 
     /**
+     * 统计指定分类下的文章数量（供分类服务删除前校验引用）
+     * 该接口不校验登录以便服务间调用，只返回数量，不暴露文章内容
+     * @param categoryId 分类ID
+     * @return 文章数量
+     */
+    @GetMapping("/countByCategory")
+    public Result<Integer> countByCategory(@RequestParam("categoryId") Integer categoryId) {
+        return Result.success(articleService.countByCategory(categoryId));
+    }
+
+    /**
      * 更新文章内容
      * 编辑已有文章，以“文章 ID + 当前用户 ID”为条件执行，防止越权修改。
      * @param article 文章实体，必须包含 id

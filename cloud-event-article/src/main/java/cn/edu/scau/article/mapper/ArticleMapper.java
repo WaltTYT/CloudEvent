@@ -72,6 +72,14 @@ public interface ArticleMapper {
     int update(@Param("article") Article article, @Param("userId") Integer userId);
 
     /**
+     * 统计指定分类下的文章数量，供分类服务删除前校验引用
+     * @param categoryId 分类ID
+     * @return 文章数量
+     */
+    @Select("select count(*) from article where category_id=#{categoryId}")
+    int countByCategory(Integer categoryId);
+
+    /**
      * 根据ID删除文章（仅限本人创建的文章）
      * @param id 文章ID
      * @param userId 当前登录用户 ID
