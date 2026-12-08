@@ -8,6 +8,9 @@ const userStore = useUserStore()
 const articleCount = ref(0)
 const categoryCount = ref(0)
 const publishedArticles = ref([])
+const publishedTotal = ref(0)
+const publishedLoading = ref(false)
+const publishedQuery = ref({ pageNum: 1, pageSize: 10 })
 
 const previewVisible = ref(false)
 const previewArticle = ref(null)
@@ -30,17 +33,40 @@ const formatTime = (time) => {
 }
 
 const fetchStats = async () => {
-  const [articleRes, categoryRes, publishedRes] = await Promise.all([
+  const [articleRes, categoryRes] = await Promise.all([
     listArticle({ pageNum: 1, pageSize: 1 }),
-    listCategory(),
-    listPublishedArticle({ pageNum: 1, pageSize: 10 })
+    listCategory()
   ])
   articleCount.value = articleRes.data.total
   categoryCount.value = categoryRes.data.length
-  publishedArticles.value = publishedRes.data.items || []
 }
 
-onMounted(fetchStats)
+const fetchPublished = async () => {
+  publishedLoading.value = true
+  try {
+    const res = await listPublishedArticle(publishedQuery.value)
+    publishedArticles.value = res.data.items || []
+    publishedTotal.value = res.data.total
+  } finally {
+    publishedLoading.value = false
+  }
+}
+
+const handleSizeChange = (size) => {
+  publishedQuery.value.pageSize = size
+  publishedQuery.value.pageNum = 1
+  fetchPublished()
+}
+
+const handleCurrentChange = (page) => {
+  publishedQuery.value.pageNum = page
+  fetchPublished()
+}
+
+onMounted(() => {
+  fetchStats()
+  fetchPublished()
+})
 </script>
 
 <template>
@@ -80,7 +106,7 @@ onMounted(fetchStats)
 
     <el-card class="published-card">
       <template #header>看一看</template>
-      <el-table :data="publishedArticles" stripe empty-text="暂无已发布文章">
+      <el-table v-loading="publishedLoading" :data="publishedArticles" stripe empty-text="暂无已发布文章">
         <el-table-column prop="title" label="标题" min-width="200" />
         <el-table-column prop="authorName" label="作者" width="150" />
         <el-table-column prop="categoryName" label="分类" width="120" />
@@ -95,6 +121,17 @@ onMounted(fetchStats)
           </template>
         </el-table-column>
       </el-table>
+      <div class="pagination">
+        <el-pagination
+          v-model:current-page="publishedQuery.pageNum"
+          v-model:page-size="publishedQuery.pageSize"
+          :total="publishedTotal"
+          :page-sizes="[5, 10, 15, 20]"
+          layout="total, sizes, prev, pager, next"
+          @size-change="handleSizeChange"
+          @current-change="handleCurrentChange"
+        />
+      </div>
     </el-card>
 
     <el-dialog v-model="previewVisible" title="文章预览" width="700px" :close-on-click-modal="false">
@@ -147,6 +184,11 @@ onMounted(fetchStats)
 .stat-label {
   font-size: 14px;
   color: #909399;
+}
+.pagination {
+  margin-top: 20px;
+  display: flex;
+  justify-content: flex-end;
 }
 .preview-body {
   min-height: 100px;
