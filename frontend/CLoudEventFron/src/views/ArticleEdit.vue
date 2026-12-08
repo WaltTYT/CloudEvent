@@ -1,11 +1,14 @@
 <script setup>
-import { ref, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, computed, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { addArticle, uploadFile } from '@/api/article'
+import { addArticle, updateArticle, articleDetail, uploadFile } from '@/api/article'
 import { listCategory } from '@/api/category'
 
+const route = useRoute()
 const router = useRouter()
+const editId = route.params.id ? Number(route.params.id) : null
+const isEdit = computed(() => editId != null)
 const formRef = ref(null)
 const fileInput = ref(null)
 const uploading = ref(false)
@@ -33,6 +36,21 @@ const rules = {
 const fetchCategories = async () => {
   const res = await listCategory()
   categories.value = res.data
+}
+
+const fetchArticle = async () => {
+  const res = await articleDetail(editId)
+  const a = res.data
+  form.value = {
+    title: a.title,
+    content: a.content,
+    coverImg: a.coverImg || '',
+    categoryId: a.categoryId,
+    state: a.state || '草稿'
+  }
+  if (a.coverImg) {
+    previewUrl.value = a.coverImg
+  }
 }
 
 const handleFileSelect = async (e) => {
@@ -71,13 +89,21 @@ const handleFileSelect = async (e) => {
 const handleSubmit = async () => {
   const valid = await formRef.value.validate().catch(() => false)
   if (!valid) return
-  await addArticle(form.value)
-  ElMessage.success('发布成功')
+  if (isEdit.value) {
+    await updateArticle({ id: editId, ...form.value })
+    ElMessage.success('保存成功')
+  } else {
+    await addArticle(form.value)
+    ElMessage.success('发布成功')
+  }
   router.push('/article')
 }
 
 onMounted(() => {
   fetchCategories()
+  if (isEdit.value) {
+    fetchArticle()
+  }
 })
 </script>
 

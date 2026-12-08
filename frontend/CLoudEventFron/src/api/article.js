@@ -3,6 +3,9 @@ import request from '@/utils/request'
 export const addArticle = (data) =>
   request.post('/article', data)
 
+export const updateArticle = (data) =>
+  request.put('/article', data)
+
 export const listArticle = (params) =>
   request.get('/article', { params })
 

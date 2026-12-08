@@ -9,6 +9,8 @@ import request from '@/utils/request'
 const router = useRouter()
 const userStore = useUserStore()
 const activeTab = ref('info')
+const infoFormRef = ref(null)
+const pwdFormRef = ref(null)
 
 const userForm = ref({
   nickname: '',
@@ -33,7 +35,10 @@ const infoRules = {
 
 const pwdRules = {
   old_pwd: [{ required: true, message: '请输入原密码', trigger: 'blur' }],
-  new_pwd: [{ required: true, message: '请输入新密码', trigger: 'blur' }],
+  new_pwd: [
+    { required: true, message: '请输入新密码', trigger: 'blur' },
+    { pattern: /^\S{5,16}$/, message: '密码需5-16位非空白字符', trigger: 'blur' }
+  ],
   re_pwd: [
     { required: true, message: '请确认新密码', trigger: 'blur' },
     {
@@ -57,6 +62,8 @@ const initInfo = () => {
 }
 
 const handleUpdateInfo = async () => {
+  const valid = await infoFormRef.value.validate().catch(() => false)
+  if (!valid) return
   await updateUser({ id: userStore.user.id, ...userForm.value })
   await userStore.fetchUser()
   ElMessage.success('修改成功')
@@ -99,6 +106,8 @@ const handleUploadAvatar = async () => {
 }
 
 const handleUpdatePwd = async () => {
+  const valid = await pwdFormRef.value.validate().catch(() => false)
+  if (!valid) return
   await updatePwd(pwdForm.value)
   ElMessage.success('密码修改成功，请重新登录')
   userStore.clearUser()
@@ -114,7 +123,7 @@ onMounted(initInfo)
       <template #header><span>个人中心</span></template>
       <el-tabs v-model="activeTab" class="profile-tabs">
         <el-tab-pane label="基本信息" name="info">
-          <el-form :model="userForm" :rules="infoRules" label-width="100px" class="form-width">
+          <el-form ref="infoFormRef" :model="userForm" :rules="infoRules" label-width="100px" class="form-width">
             <el-form-item label="用户名">
               <el-input :model-value="userStore.user?.username" disabled />
             </el-form-item>
@@ -137,7 +146,7 @@ onMounted(initInfo)
           </div>
         </el-tab-pane>
         <el-tab-pane label="修改密码" name="pwd">
-          <el-form :model="pwdForm" :rules="pwdRules" label-width="100px" class="form-width">
+          <el-form ref="pwdFormRef" :model="pwdForm" :rules="pwdRules" label-width="100px" class="form-width">
             <el-form-item label="原密码" prop="old_pwd">
               <el-input v-model="pwdForm.old_pwd" type="password" show-password />
             </el-form-item>
