@@ -120,7 +120,9 @@ CloudEvent/
 src/main/java/cn/edu/scau/
 ├── config/                       # 配置类
 │   ├── WebConfig.java            # Web 配置（拦截器、静态资源）
-│   └── RabbitMqConfig.java       # RabbitMQ 交换机、队列、绑定配置
+│   ├── RabbitMqConfig.java       # RabbitMQ 交换机、队列、绑定与死信队列
+│   ├── RabbitTemplateReliabilityConfig.java # 生产者 confirm / return 回调
+│   └── CacheKeys.java            # Redis 缓存键与有效期定义
 ├── pojo/                         # 实体类
 │   ├── User.java                 # 用户实体
 │   ├── Article.java              # 文章实体
@@ -160,6 +162,8 @@ src/main/java/cn/edu/scau/user/
 │   ├── UserMessageService.java   # 用户消息服务（RabbitMQ）
 │   └── impl/
 │       └── UserServiceImpl.java  # 用户业务实现
+├── consumer/
+│   └── UserLogConsumer.java      # 用户日志消息消费者
 └── mapper/
     └── UserMapper.java           # 用户数据访问层
 ```
@@ -192,7 +196,8 @@ src/main/java/cn/edu/scau/article/
 ├── mapper/
 │   └── ArticleMapper.java        # 文章数据访问层
 ├── consumer/
-│   └── ArticleLogConsumer.java   # 文章日志消息消费者
+│   ├── ArticleLogConsumer.java   # 文章操作日志消息消费者
+│   └── ArticlePublishConsumer.java # 文章发布消息消费者
 └── feign/
     ├── CategoryFeignClient.java  # 分类服务远程调用
     └── UserFeignClient.java      # 用户服务远程调用
@@ -204,8 +209,10 @@ src/main/java/cn/edu/scau/file/
 ├── FileApplication.java          # 启动类
 ├── controller/
 │   └── FileUploadController.java # 图片上传
-└── service/
-    └── FileMessageService.java   # 文件上传消息服务（RabbitMQ）
+├── service/
+│   └── FileMessageService.java   # 文件上传消息服务（RabbitMQ）
+└── consumer/
+    └── FileUploadConsumer.java   # 文件上传消息消费者
 ```
 
 ### 3.8 前端 (`frontend/CLoudEventFron/src/`)
@@ -275,6 +282,17 @@ src/main/java/cn/edu/scau/file/
 ### 5.4 CORS 配置
 - 在 Gateway 的 `application.yml` 中配置全局 CORS，允许所有来源和方法
 
+### 5.5 登录失败限流
+- 账号维度 5 次 / 300 秒，IP 维度 20 次 / 300 秒，任一维度超限即拒绝登录
+- 密码错误与账号不存在统一返回“用户名或密码错误”，超限返回“尝试次数过多，请稍后重试”
+- 登录成功后删除账号维度计数，IP 计数随窗口自然过期；逻辑位于 `UserController`
+- IP 优先取 `X-Real-IP`，其次 `X-Forwarded-For` 首段，最后 `remoteAddr`
+
+### 5.6 缓存规则
+- 分类名、用户名展示缓存前缀 `cache:category:name:` / `cache:user:name:`，有效期 1800 秒，名称变更时主动删键
+- 公开已发布列表缓存前缀 `cache:article:published:`，只存“总数|ID 顺序”并回表取正文，TTL 300 秒
+- 文章写操作自增 `cache:article:published:ver` 版本号，使旧分页键整体失效
+
 ---
 
 ## 6. 消息队列
@@ -291,9 +309,23 @@ src/main/java/cn/edu/scau/file/
 | `article-exchange` | `article-log-queue` | `article.log` | 文章操作日志 |
 | `file-exchange` | `file-upload-queue` | `file.upload` | 文件上传通知 |
 | `user-exchange` | `user-log-queue` | `user.log` | 用户操作日志 |
+| `dlx.exchange` | `article-queue.dlq` | `article.publish` | article-queue 死信 |
+| `dlx.exchange` | `article-log-queue.dlq` | `article.log` | article-log-queue 死信 |
+| `dlx.exchange` | `user-log-queue.dlq` | `user.log` | user-log-queue 死信 |
+| `dlx.exchange` | `file-upload-queue.dlq` | `file.upload` | file-upload-queue 死信 |
+
+业务队列本身不声明死信参数，死信由 Broker 侧策略 `dead-letter-exchange=dlx.exchange` 生效；生产者开启 `publisher-confirm-type=correlated` 与 `publisher-returns=true`，消费失败重试 3 次（1 秒起、2 倍递增、上限 10 秒）后不再重回队列，转入对应死信队列。
 
 ### 6.3 消费者
-- `ArticleLogConsumer`: 监听 `article-log-queue`，打印文章操作日志
+
+| 消费者 | 所在服务 | 监听队列 | 行为 |
+|--------|----------|----------|------|
+| `ArticlePublishConsumer` | article | `article-queue` | 打印文章发布通知 |
+| `ArticleLogConsumer` | article | `article-log-queue` | 打印文章操作日志 |
+| `UserLogConsumer` | user | `user-log-queue` | 打印用户操作日志 |
+| `FileUploadConsumer` | file | `file-upload-queue` | 打印文件上传通知 |
+
+统一使用 `@Component` + `@RabbitListener` 注解风格，消费内容输出到控制台。
 
 ---
 
@@ -317,6 +349,7 @@ src/main/java/cn/edu/scau/file/
 - RabbitMQ (localhost:5672)
 - Nacos (localhost:8848)
 - Nginx (localhost:80)
+- **一键脚本**: `.doc/start-middleware.bat`（中间件）、`.doc/start-backend.bat`（5 个后端服务）、`.doc/start-frontend.bat`（构建前端并 reload Nginx）
 
 ### 8.2 后端启动
 ```bash
@@ -411,6 +444,7 @@ cd D:\Development\Java\Development\nginx-1.20.2
 6. **Nacos**: 服务发现与配置中心，地址 `localhost:8848`，namespace `public`
 7. **RabbitMQ**: 消息队列，地址 `localhost:5672`，消息转换器使用 `SimpleMessageConverter` + 反序列化白名单
 8. **Jackson 版本**: Spring Boot 4.0.3 使用 Jackson 3.x（包名 `tools.jackson`），`jackson-datatype-jsr310` 3.0.4 在 Maven 中央仓库不可用，`LocalDateTime` 序列化需自定义处理
+9. **RabbitMQ 可靠性**: 生产者开启 confirm/returns；消费重试 3 次后拒绝重回队列；死信依赖 Broker 侧 `dead-letter-exchange=dlx.exchange` 策略，换环境需同步创建该策略，否则失败消息不会进入 `.dlq`
 
 ---
 
