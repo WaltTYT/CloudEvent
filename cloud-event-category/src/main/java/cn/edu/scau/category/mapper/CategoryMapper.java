@@ -4,7 +4,9 @@ import cn.edu.scau.pojo.Category;
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.util.List;
 
@@ -39,17 +41,21 @@ public interface CategoryMapper {
     Category findById(Integer id);
 
     /**
-     * 更新分类信息
+     * 更新分类信息（仅限本人创建的分类）
      * @param category 分类信息
+     * @param userId 当前登录用户 ID
+     * @return 受影响行数
      */
-    @Insert("update category set category_name=#{categoryName},category_alias=#{categoryAlias}," +
-            "update_time=#{updateTime} where id =#{id}")
-    void update(Category category);
+    @Update("update category set category_name=#{category.categoryName},category_alias=#{category.categoryAlias}," +
+            "update_time=#{category.updateTime} where id =#{category.id} and create_user=#{userId}")
+    int update(@Param("category") Category category, @Param("userId") Integer userId);
 
     /**
-     * 根据 ID 删除分类
+     * 根据 ID 删除分类（仅限本人创建的分类）
      * @param id 分类 ID
+     * @param userId 当前登录用户 ID
+     * @return 受影响行数
      */
-    @Delete("delete from category where id = #{id}")
-    void deleteById(Integer id);
+    @Delete("delete from category where id = #{id} and create_user = #{userId}")
+    int deleteById(@Param("id") Integer id, @Param("userId") Integer userId);
 }

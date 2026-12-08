@@ -39,7 +39,7 @@ public class ArticleServiceImpl implements ArticleService {
     private ArticleMessageService articleMessageService;
 
     /**
-     * 新增文章，设置创建时间/更新时间/创建用户，并异步发送发布消息
+     * 新增文章，设置创建时间/更新时间/创建用户，校验分类归属后保存，并发送发布消息
      */
     @Override
     public void add(Article article) {
@@ -48,9 +48,28 @@ public class ArticleServiceImpl implements ArticleService {
         Map<String, Object> map = ThreadLocalUtil.get();
         Integer userId = (Integer) map.get("id");
         article.setCreateUser(userId);
+        checkCategoryOwnership(article.getCategoryId(), userId);
         articleMapper.add(article);
         // 异步发送文章发布消息
         articleMessageService.sendArticlePublish(article);
+    }
+
+    /**
+     * 校验分类存在且归属于当前用户；查询失败或校验不通过时抛出异常，阻止文章落库
+     */
+    private void checkCategoryOwnership(Integer categoryId, Integer userId) {
+        Result<Category> categoryResult;
+        try {
+            categoryResult = categoryFeignClient.getCategoryById(categoryId);
+        } catch (Exception e) {
+            throw new RuntimeException("分类服务不可用，无法确认分类，文章未保存");
+        }
+        if (categoryResult == null || categoryResult.getData() == null) {
+            throw new RuntimeException("分类不存在，文章未保存");
+        }
+        if (!userId.equals(categoryResult.getData().getCreateUser())) {
+            throw new RuntimeException("分类不属于当前用户，文章未保存");
+        }
     }
 
     /**
@@ -135,25 +154,59 @@ public class ArticleServiceImpl implements ArticleService {
     }
 
     /**
-     * 更新文章状态，并异步发送操作日志消息
+     * 更新文章内容，以“文章 ID + 当前用户 ID”为条件执行，校验分类归属，防止越权修改
      */
     @Override
-    public void updateState(Integer id, String state) {
-        articleMapper.updateState(id, state);
-        // 异步发送文章操作日志消息
-        Article article = articleMapper.findById(id);
-        articleMessageService.sendArticleLog(article, "updateState");
+    public boolean update(Article article) {
+        Map<String, Object> map = ThreadLocalUtil.get();
+        Integer userId = (Integer) map.get("id");
+        checkCategoryOwnership(article.getCategoryId(), userId);
+        article.setUpdateTime(LocalDateTime.now());
+        int rows = articleMapper.update(article, userId);
+        if (rows == 0) {
+            return false;
+        }
+        // 更新成功后发送操作日志消息
+        Article latest = articleMapper.findById(article.getId());
+        articleMessageService.sendArticleLog(latest, "update");
+        return true;
     }
 
     /**
-     * 根据ID删除文章，删除前查询文章信息用于发送操作日志消息
+     * 更新文章状态，以“文章 ID + 当前用户 ID”为条件执行，并异步发送操作日志消息
      */
     @Override
-    public void deleteById(Integer id) {
+    public boolean updateState(Integer id, String state) {
+        Map<String, Object> map = ThreadLocalUtil.get();
+        Integer userId = (Integer) map.get("id");
+        int rows = articleMapper.updateState(id, state, userId);
+        if (rows == 0) {
+            return false;
+        }
+        // 异步发送文章操作日志消息
+        Article article = articleMapper.findById(id);
+        articleMessageService.sendArticleLog(article, "updateState");
+        return true;
+    }
+
+    /**
+     * 删除文章，以“文章 ID + 当前用户 ID”为条件执行，删除前查询文章信息用于发送操作日志消息
+     */
+    @Override
+    public boolean deleteById(Integer id) {
+        Map<String, Object> map = ThreadLocalUtil.get();
+        Integer userId = (Integer) map.get("id");
         // 删除前先查询文章信息，用于发送日志消息
         Article article = articleMapper.findById(id);
-        articleMapper.deleteById(id);
+        if (article == null || !userId.equals(article.getCreateUser())) {
+            return false;
+        }
+        int rows = articleMapper.deleteById(id, userId);
+        if (rows == 0) {
+            return false;
+        }
         // 异步发送文章操作日志消息
         articleMessageService.sendArticleLog(article, "delete");
+        return true;
     }
 }

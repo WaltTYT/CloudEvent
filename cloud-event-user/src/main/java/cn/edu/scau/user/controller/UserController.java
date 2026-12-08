@@ -8,7 +8,6 @@ import cn.edu.scau.utils.JwtUtil;
 import cn.edu.scau.utils.Md5Util;
 import cn.edu.scau.utils.ThreadLocalUtil;
 import jakarta.validation.constraints.Pattern;
-import org.hibernate.validator.constraints.URL;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.util.StringUtils;
@@ -100,17 +99,23 @@ public class UserController {
      */
     @PutMapping("/update")
     public Result update(@RequestBody @Validated User user) {
+        // 以登录上下文中的用户 ID 为准，客户端传入的 ID 不得决定更新目标
+        Map<String, Object> map = ThreadLocalUtil.get();
+        Integer userId = (Integer) map.get("id");
+        user.setId(userId);
         userService.update(user);
         return Result.success();
     }
 
     /**
      * 更新用户头像
-     * @param avatarUrl 头像 URL
+     * @param avatarUrl 头像地址，允许服务生成的 /repo/ 相对路径或 http(s) 绝对 URL
      * @return 操作结果
      */
     @PatchMapping("/updateAvatar")
-    public Result updateAvatar(@RequestParam @URL String avatarUrl) {
+    public Result updateAvatar(@RequestParam
+            @Pattern(regexp = "^(/repo/[\\w.\\-]+|https?://[\\w\\-.]+(:\\d+)?(/[\\w\\-.]*)*/?.*)$",
+                    message = "头像地址不合法") String avatarUrl) {
         userService.updateAvatar(avatarUrl);
         return Result.success();
     }
@@ -147,6 +152,9 @@ public class UserController {
             return Result.error("原密码错误");
         if (!new_pwd.equals(re_pwd))
             return Result.error("两次密码不一致");
+        // 复用注册、登录的密码格式规则，避免修改后无法登录；校验失败不写库、不使当前 Token 失效
+        if (!new_pwd.matches("^\\S{5,16}$"))
+            return Result.error("新密码需为5-16位非空白字符");
         userService.updatePwd(new_pwd);
         stringRedisTemplate.delete(token);
         return Result.success();

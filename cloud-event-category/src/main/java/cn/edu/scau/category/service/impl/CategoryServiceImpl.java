@@ -49,16 +49,23 @@ public class CategoryServiceImpl implements CategoryService {
     }
 
     /**
-     * 更新分类信息，设置更新时间
+     * 更新分类信息，以“分类 ID + 当前用户 ID”为条件，防止越权修改
      */
     @Override
-    public void update(Category category) {
+    public boolean update(Category category) {
         category.setUpdateTime(LocalDateTime.now());
-        categoryMapper.update(category);
+        Map<String, Object> map = ThreadLocalUtil.get();
+        Integer userId = (Integer) map.get("id");
+        return categoryMapper.update(category, userId) > 0;
     }
 
+    /**
+     * 删除分类，以“分类 ID + 当前用户 ID”为条件，防止越权删除
+     */
     @Override
-    public void deleteById(Integer id) {
-        categoryMapper.deleteById(id);
+    public boolean deleteById(Integer id) {
+        Map<String, Object> map = ThreadLocalUtil.get();
+        Integer userId = (Integer) map.get("id");
+        return categoryMapper.deleteById(id, userId) > 0;
     }
 }

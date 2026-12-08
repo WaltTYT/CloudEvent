@@ -57,8 +57,9 @@ public class CategoryController {
      */
     @PutMapping
     public Result update(@RequestBody @Validated(Category.Update.class) Category category) {
-        categoryService.update(category);
-        return Result.success();
+        return categoryService.update(category)
+                ? Result.success()
+                : Result.error("分类不存在或无权限修改");
     }
 
     /**
@@ -68,7 +69,8 @@ public class CategoryController {
      */
     @DeleteMapping
     public Result delete(Integer id) {
-        categoryService.deleteById(id);
-        return Result.success();
+        return categoryService.deleteById(id)
+                ? Result.success()
+                : Result.error("分类不存在或无权限删除");
     }
 }

@@ -42,15 +42,24 @@ public interface ArticleService {
     Article findById(Integer id);
 
     /**
-     * 更新文章状态
-     * @param id 文章ID
-     * @param state 目标状态
+     * 更新文章内容（仅限本人创建的文章）
+     * @param article 文章实体
+     * @return 是否更新成功
      */
-    void updateState(Integer id, String state);
+    boolean update(Article article);
 
     /**
-     * 根据ID删除文章
+     * 更新文章状态（仅限本人创建的文章）
      * @param id 文章ID
+     * @param state 目标状态
+     * @return 是否更新成功
      */
-    void deleteById(Integer id);
+    boolean updateState(Integer id, String state);
+
+    /**
+     * 根据ID删除文章（仅限本人创建的文章）
+     * @param id 文章ID
+     * @return 是否删除成功
+     */
+    boolean deleteById(Integer id);
 }

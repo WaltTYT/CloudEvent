@@ -1,9 +1,11 @@
 package cn.edu.scau.article.controller;
 
+import cn.edu.scau.Validation.StateValidation;
 import cn.edu.scau.article.service.ArticleService;
 import cn.edu.scau.pojo.Article;
 import cn.edu.scau.pojo.PageBean;
 import cn.edu.scau.pojo.Result;
+import cn.edu.scau.utils.ThreadLocalUtil;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -78,41 +80,83 @@ public class ArticleController {
 
     /**
      * 查询文章详情
-     * 根据文章ID查询单篇文章的详细信息。
+     * 根据文章ID查询单篇文章的详细信息；草稿仅允许作者本人查看。
      * @param id 文章ID
      * @return 文章详细信息
      */
     @GetMapping("/detail")
     public Result<Article> detail(Integer id) {
         Article article = articleService.findById(id);
+        // 草稿文章阻止非作者访问；已发布文章维持现有公开展示规则
+        if (article != null && "草稿".equals(article.getState())) {
+            Map<String, Object> map = ThreadLocalUtil.get();
+            Integer userId = map == null ? null : (Integer) map.get("id");
+            if (!article.getCreateUser().equals(userId)) {
+                return Result.error("文章不存在或无权查看");
+            }
+        }
         return Result.success(article);
+    }
+
+    /**
+     * 更新文章内容
+     * 编辑已有文章，以“文章 ID + 当前用户 ID”为条件执行，防止越权修改。
+     * @param article 文章实体，必须包含 id
+     * @return 操作结果
+     */
+    @PutMapping
+    public Result update(@RequestBody @Validated Article article) {
+        if (article.getId() == null) {
+            return Result.error("文章ID不能为空");
+        }
+        return articleService.update(article)
+                ? Result.success()
+                : Result.error("文章不存在或无权限修改");
     }
 
     /**
      * 更新文章状态
      * 通过请求体传递文章ID和目标状态，用于发布、下架文章等操作。
+     * 写库前校验 ID、字段类型及状态合法性。
      * @param params 请求参数，包含：
      *               - id: 文章ID
-     *               - state: 目标状态（如 published, unpublished）
+     *               - state: 目标状态（仅允许"已发布"或"草稿"）
      * @return 操作结果
      */
     @PatchMapping("/state")
     public Result updateState(@RequestBody Map<String, Object> params) {
-        Integer id = (Integer) params.get("id");
-        String state = (String) params.get("state");
-        articleService.updateState(id, state);
-        return Result.success();
+        Object idVal = params.get("id");
+        Object stateVal = params.get("state");
+        if (idVal == null) {
+            return Result.error("文章ID不能为空");
+        }
+        Integer id;
+        try {
+            id = Integer.valueOf(idVal.toString());
+        } catch (NumberFormatException e) {
+            return Result.error("文章ID格式错误");
+        }
+        if (!(stateVal instanceof String) || !StateValidation.VALID_STATES.contains(stateVal)) {
+            return Result.error("状态值不合法");
+        }
+        return articleService.updateState(id, (String) stateVal)
+                ? Result.success()
+                : Result.error("文章不存在或无权限操作");
     }
 
     /**
      * 删除文章
-     * 根据文章ID删除指定文章。
+     * 根据文章ID删除指定文章，仅限本人创建的文章。
      * @param id 文章ID
      * @return 操作结果
      */
     @DeleteMapping
     public Result delete(Integer id) {
-        articleService.deleteById(id);
-        return Result.success();
+        if (id == null) {
+            return Result.error("文章ID不能为空");
+        }
+        return articleService.deleteById(id)
+                ? Result.success()
+                : Result.error("文章不存在或无权限删除");
     }
 }

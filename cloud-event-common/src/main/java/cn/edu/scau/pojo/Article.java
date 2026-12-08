@@ -21,7 +21,7 @@ public class Article implements Serializable {
     private String title;
     @NotEmpty
     private String content;
-    @Pattern(regexp = "^$|https?://[\\w\\-.]+(:\\d+)?(/[\\w\\-.]*)*/?.*$")
+    @Pattern(regexp = "^$|(/repo/[\\w.\\-]+|https?://[\\w\\-.]+(:\\d+)?(/[\\w\\-.]*)*/?.*)$")
     private String coverImg;
     @State
     private String state;

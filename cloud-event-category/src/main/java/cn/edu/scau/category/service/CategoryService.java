@@ -30,14 +30,16 @@ public interface CategoryService {
     Category findById(Integer id);
 
     /**
-     * 更新分类信息
+     * 更新分类信息（仅限本人创建的分类）
      * @param category 分类信息
+     * @return 是否更新成功
      */
-    void update(Category category);
+    boolean update(Category category);
 
     /**
-     * 根据 ID 删除分类
+     * 根据 ID 删除分类（仅限本人创建的分类）
      * @param id 分类 ID
+     * @return 是否删除成功
      */
-    void deleteById(Integer id);
+    boolean deleteById(Integer id);
 }

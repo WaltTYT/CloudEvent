@@ -4,7 +4,9 @@ import cn.edu.scau.pojo.Article;
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 import org.apache.ibatis.annotations.Update;
 
 import java.util.List;
@@ -48,17 +50,32 @@ public interface ArticleMapper {
     Article findById(Integer id);
 
     /**
-     * 更新文章状态
+     * 更新文章状态（仅限本人创建的文章）
      * @param id 文章ID
      * @param state 目标状态
+     * @param userId 当前登录用户 ID
+     * @return 受影响行数
      */
-    @Update("update article set state=#{state},update_time=now() where id=#{id}")
-    void updateState(Integer id, String state);
+    @Update("update article set state=#{state},update_time=now() where id=#{id} and create_user=#{userId}")
+    int updateState(@Param("id") Integer id, @Param("state") String state, @Param("userId") Integer userId);
 
     /**
-     * 根据ID删除文章
-     * @param id 文章ID
+     * 更新文章内容（仅限本人创建的文章）
+     * @param article 文章实体
+     * @param userId 当前登录用户 ID
+     * @return 受影响行数
      */
-    @Delete("delete from article where id=#{id}")
-    void deleteById(Integer id);
+    @Update("update article set title=#{article.title},content=#{article.content},cover_img=#{article.coverImg}," +
+            "state=#{article.state},category_id=#{article.categoryId},update_time=#{article.updateTime} " +
+            "where id=#{article.id} and create_user=#{userId}")
+    int update(@Param("article") Article article, @Param("userId") Integer userId);
+
+    /**
+     * 根据ID删除文章（仅限本人创建的文章）
+     * @param id 文章ID
+     * @param userId 当前登录用户 ID
+     * @return 受影响行数
+     */
+    @Delete("delete from article where id=#{id} and create_user=#{userId}")
+    int deleteById(@Param("id") Integer id, @Param("userId") Integer userId);
 }
