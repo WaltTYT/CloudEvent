@@ -97,6 +97,14 @@ redis-server
 rabbitmq-server
 ```
 
+### Windows 一键脚本
+
+```bash
+.doc\start-middleware.bat   # Redis / Nacos / Nginx / RabbitMQ
+.doc\start-backend.bat      # 需先有构建产物，启动 5 个后端服务
+.doc\start-frontend.bat     # 构建前端 dist 并 reload Nginx
+```
+
 ### 启动后端
 
 ```bash
@@ -133,6 +141,7 @@ npm run dev
 
 ### 用户管理
 - 用户注册 / 登录（JWT Token 认证）
+- 登录失败限流（账号 5 次 / 5 分钟、IP 20 次 / 5 分钟）
 - 个人信息查看与修改
 - 头像上传
 - 密码修改
@@ -140,35 +149,40 @@ npm run dev
 ### 分类管理
 - 分类的增删改查
 - 按用户隔离分类数据
+- 删除前通过 Feign 校验分类下是否仍有文章，无法确认时拒绝删除
 
 ### 文章管理
 - 文章发布 / 编辑 / 删除
 - 文章状态管理（草稿 / 已发布）
 - 分页查询（支持分类和状态筛选）
-- 已发布文章列表（前台展示）
-- 文章详情查询（远程填充分类名称和作者名称）
+- 已发布文章列表（前台展示，首页支持分页）
+- 已发布列表 Redis 缓存（缓存总数与 ID 顺序，5 分钟 TTL，写操作版本号失效）
+- 文章详情查询（远程填充分类名称和作者名称，名称缓存 30 分钟）
 
 ### 文件上传
 - 图片上传，返回 Nginx 可访问的 URL
 
 ### 消息队列
 
-- 已定义 3 个 Direct Exchange、4 个队列，并在文章、用户、文件模块完成生产端发送；
-- 当前已落地的消费者只有文章操作日志队列 `article-log-queue`；
-- `article.publish`、`user.log`、`file.upload` 的消费端，以及 publisher confirm、消费重试、死信队列仍在补齐。
+- 3 个 Direct Exchange、4 个业务队列，文章 / 用户 / 文件模块的生产端与消费端均已接通；
+- 消费者：`ArticlePublishConsumer`、`ArticleLogConsumer`、`UserLogConsumer`、`FileUploadConsumer`；
+- 生产者开启 publisher confirm 与 returns，投递失败会记录日志；
+- 消费失败重试 3 次（1 秒起、2 倍递增、上限 10 秒），之后不重回队列；
+- 失败消息经 Broker 侧策略转入 `dlx.exchange` 下对应的 `*.dlq`。
 
 ## 核心链路
 
 1. **登录**：`user` 服务校验用户名与密码，签发 JWT，并把 Token 写入 Redis（有效期 1 小时）。
 2. **鉴权**：请求经 Gateway 的 `AuthFilter` 验签，用户信息写入 `X-User-Claims`；下游 `LoginInterceptor` 再查 Redis 确认 Token 有效。
 3. **文章列表**：`article` 服务用 PageHelper 分页查询，再通过 OpenFeign 调 `category` / `user` 服务填充分类名与作者名。
-4. **消息**：文章、用户、文件模块向 RabbitMQ 发送消息；目前仅文章操作日志有消费者。
+4. **消息**：文章、用户、文件模块向 RabbitMQ 发送消息，4 个业务队列均有消费者；失败重试 3 次后转入死信队列。
 
 ## 安全设计与已知限制
 
 - JWT 采用 HS256 签名，有效期 1 小时；登录成功后 Token 同时写入 Redis，登出或修改密码后删除，实现主动失效。
 - 网关 `AuthFilter` 统一校验 JWT，并把用户信息通过 `X-User-Claims` 透传给下游；业务服务的 `LoginInterceptor` 再校验 Redis 中 Token 是否存在，避免只信任签名。
-- 密码当前使用 **MD5 哈希（未加盐）** 存储，属于项目早期实现。生产环境应迁移到 **BCrypt / Argon2** 等带盐慢哈希，并增加登录失败次数限制；迁移时可在用户下次登录成功后按新算法重写密码。
+- 密码当前使用 **MD5 哈希（未加盐）** 存储，属于项目早期实现。生产环境应迁移到 **BCrypt / Argon2** 等带盐慢哈希；迁移时可在用户下次登录成功后按新算法重写密码。
+- 登录失败限流已实现：账号 5 次 / 5 分钟、IP 20 次 / 5 分钟，任一超限即拒绝；失败文案统一为“用户名或密码错误”，超限返回“尝试次数过多，请稍后重试”。
 - JWT 密钥、数据库密码、RabbitMQ 凭据目前使用项目默认值，仅适合本地开发；公网部署前应改为环境变量或 Nacos 配置注入，并轮换默认值。
 - 参数校验使用 Spring Validation；网关统一鉴权，业务服务通过登录拦截器保护受保护路由。
 
