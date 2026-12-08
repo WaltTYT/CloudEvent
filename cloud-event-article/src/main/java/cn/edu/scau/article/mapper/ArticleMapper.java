@@ -51,6 +51,13 @@ public interface ArticleMapper {
     Article findById(Integer id);
 
     /**
+     * 按 ID 列表批量查询文章，返回顺序由 SQL 保证与入参一致
+     * @param ids 文章ID列表
+     * @return 文章列表
+     */
+    List<Article> findByIds(@Param("ids") List<Integer> ids);
+
+    /**
      * 更新文章状态（仅限本人创建的文章）
      * @param id 文章ID
      * @param state 目标状态

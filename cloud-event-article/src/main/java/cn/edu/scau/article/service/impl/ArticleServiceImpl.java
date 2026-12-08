@@ -19,6 +19,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -57,6 +59,7 @@ public class ArticleServiceImpl implements ArticleService {
         article.setCreateUser(userId);
         checkCategoryOwnership(article.getCategoryId(), userId);
         articleMapper.add(article);
+        bumpPublishedVersion();
         // 草稿不是发布行为，只有已发布文章才发送发布通知
         if ("已发布".equals(article.getState())) {
             articleMessageService.sendArticlePublish(article);
@@ -176,26 +179,154 @@ public class ArticleServiceImpl implements ArticleService {
     }
 
     /**
-     * 分页查询已发布文章列表（前台），并远程调用填充分类名称和作者名称
+     * 分页查询已发布文章列表（前台）
+     * 缓存只保存总数与文章 ID 顺序，命中后按 ID 回表取正文，
+     * 因此正文始终是最新数据，只有分页成员与排序可能滞后
      */
     @Override
     public PageBean<Article> listPublished(Integer pageNum, Integer pageSize, Integer categoryId) {
-        PageBean<Article> pb = new PageBean<>();
-        PageHelper.startPage(pageNum, pageSize);
-        List<Article> as = articleMapper.listPublished(categoryId);
-
-        // 分类名称与作者名称优先读缓存，减少逐篇远程调用
-        if (as != null) {
-            for (Article article : as) {
-                article.setCategoryName(getCategoryName(article.getCategoryId()));
-                article.setAuthorName(getAuthorName(article.getCreateUser()));
+        String version = currentPublishedVersion();
+        String key = CacheKeys.ARTICLE_PUBLISHED + version + ":"
+                + (categoryId == null ? "all" : categoryId) + ":" + pageNum + ":" + pageSize;
+        String cached = readCache(key);
+        if (cached != null) {
+            PageBean<Article> cachedPage = parsePublishedPage(cached);
+            if (cachedPage != null) {
+                return cachedPage;
             }
         }
 
+        PageBean<Article> pb = new PageBean<>();
+        PageHelper.startPage(pageNum, pageSize);
+        List<Article> as = articleMapper.listPublished(categoryId);
+        fillDisplayNames(as);
         Page<Article> p = (Page<Article>) as;
         pb.setTotal(p.getTotal());
         pb.setItems(as);
+
+        writeCache(key, formatPublishedPage(pb));
         return pb;
+    }
+
+    /**
+     * 解析已发布列表缓存，并按缓存的 ID 顺序批量回表取正文
+     */
+    private PageBean<Article> parsePublishedPage(String cached) {
+        try {
+            int sep = cached.indexOf('|');
+            if (sep < 0) {
+                return null;
+            }
+            long total = Long.parseLong(cached.substring(0, sep));
+            String idPart = cached.substring(sep + 1);
+            List<Integer> ids = new ArrayList<>();
+            if (!idPart.isEmpty()) {
+                for (String s : idPart.split(",")) {
+                    if (!s.isEmpty()) {
+                        ids.add(Integer.valueOf(s));
+                    }
+                }
+            }
+            PageBean<Article> pb = new PageBean<>();
+            pb.setTotal(total);
+            if (ids.isEmpty()) {
+                pb.setItems(new ArrayList<>());
+                return pb;
+            }
+            Map<Integer, Article> byId = new HashMap<>();
+            for (Article article : articleMapper.findByIds(ids)) {
+                byId.put(article.getId(), article);
+            }
+            List<Article> ordered = new ArrayList<>();
+            for (Integer id : ids) {
+                Article article = byId.get(id);
+                if (article != null) {
+                    ordered.add(article);
+                }
+            }
+            fillDisplayNames(ordered);
+            pb.setItems(ordered);
+            return pb;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * 填充分类名称与作者名称，两者优先读 REDIS-001 的名称缓存
+     */
+    private void fillDisplayNames(List<Article> articles) {
+        if (articles == null) {
+            return;
+        }
+        for (Article article : articles) {
+            article.setCategoryName(getCategoryName(article.getCategoryId()));
+            article.setAuthorName(getAuthorName(article.getCreateUser()));
+        }
+    }
+
+    /**
+     * 序列化为“总数|ID1,ID2,...”，不保存正文与时间字段
+     */
+    private static String formatPublishedPage(PageBean<Article> pb) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(pb.getTotal() == null ? 0L : pb.getTotal()).append('|');
+        List<Article> items = pb.getItems();
+        if (items != null) {
+            for (int i = 0; i < items.size(); i++) {
+                if (i > 0) {
+                    sb.append(',');
+                }
+                sb.append(items.get(i).getId());
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * 读取缓存，Redis 不可用时返回 null 并回源查询
+     */
+    private String readCache(String key) {
+        try {
+            return stringRedisTemplate.opsForValue().get(key);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * 写入缓存，失败不影响查询结果
+     */
+    private void writeCache(String key, String value) {
+        try {
+            stringRedisTemplate.opsForValue()
+                    .set(key, value, CacheKeys.ARTICLE_PUBLISHED_SECONDS, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            // 缓存写入失败时下次仍回源
+        }
+    }
+
+    /**
+     * 读取当前缓存版本号，未初始化时按 0 处理
+     */
+    private String currentPublishedVersion() {
+        try {
+            String version = stringRedisTemplate.opsForValue().get(CacheKeys.ARTICLE_PUBLISHED_VERSION);
+            return version == null ? "0" : version;
+        } catch (Exception e) {
+            return "0";
+        }
+    }
+
+    /**
+     * 写操作后自增版本号，使所有旧的已发布列表缓存整体失效
+     */
+    private void bumpPublishedVersion() {
+        try {
+            stringRedisTemplate.opsForValue().increment(CacheKeys.ARTICLE_PUBLISHED_VERSION);
+        } catch (Exception e) {
+            // Redis 不可用时忽略，缓存会随 TTL 过期
+        }
     }
 
     /**
@@ -226,6 +357,7 @@ public class ArticleServiceImpl implements ArticleService {
         // 更新成功后发送操作日志消息
         Article latest = articleMapper.findById(article.getId());
         articleMessageService.sendArticleLog(latest, "update");
+        bumpPublishedVersion();
         return true;
     }
 
@@ -243,6 +375,7 @@ public class ArticleServiceImpl implements ArticleService {
         // 异步发送文章操作日志消息
         Article article = articleMapper.findById(id);
         articleMessageService.sendArticleLog(article, "updateState");
+        bumpPublishedVersion();
         return true;
     }
 
@@ -272,6 +405,7 @@ public class ArticleServiceImpl implements ArticleService {
         }
         // 异步发送文章操作日志消息
         articleMessageService.sendArticleLog(article, "delete");
+        bumpPublishedVersion();
         return true;
     }
 }

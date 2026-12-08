@@ -26,4 +26,13 @@
         </where>
         order by create_time desc
     </select>
+
+    <select id="findByIds" resultType="cn.edu.scau.pojo.Article">
+        select * from article
+        where id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        order by field(id,
+        <foreach collection="ids" item="id" separator=",">#{id}</foreach>
+        )
+    </select>
 </mapper>
