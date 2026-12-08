@@ -27,10 +27,15 @@ public class FileMessageService {
         Map<String, String> data = new HashMap<>();
         data.put("filename", filename);
         data.put("url", url);
-        rabbitTemplate.convertAndSend(
-            RabbitMqConfig.FILE_EXCHANGE,
-            RabbitMqConfig.ROUTING_KEY_UPLOAD,
-            data
-        );
+        try {
+            rabbitTemplate.convertAndSend(
+                RabbitMqConfig.FILE_EXCHANGE,
+                RabbitMqConfig.ROUTING_KEY_UPLOAD,
+                data
+            );
+        } catch (Exception e) {
+            // 上传通知属于附属消息，发送失败不影响已保存的文件
+            System.err.println("【MQ】文件上传消息发送失败: " + e.getMessage());
+        }
     }
 }

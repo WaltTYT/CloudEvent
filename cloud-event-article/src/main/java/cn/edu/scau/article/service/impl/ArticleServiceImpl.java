@@ -5,6 +5,7 @@ import cn.edu.scau.article.feign.UserFeignClient;
 import cn.edu.scau.article.mapper.ArticleMapper;
 import cn.edu.scau.article.service.ArticleMessageService;
 import cn.edu.scau.article.service.ArticleService;
+import cn.edu.scau.config.CacheKeys;
 import cn.edu.scau.pojo.Article;
 import cn.edu.scau.pojo.Category;
 import cn.edu.scau.pojo.PageBean;
@@ -14,11 +15,13 @@ import cn.edu.scau.utils.ThreadLocalUtil;
 import com.github.pagehelper.Page;
 import com.github.pagehelper.PageHelper;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 文章业务服务实现类
@@ -38,8 +41,12 @@ public class ArticleServiceImpl implements ArticleService {
     @Autowired
     private ArticleMessageService articleMessageService;
 
+    @Autowired
+    private StringRedisTemplate stringRedisTemplate;
+
     /**
-     * 新增文章，设置创建时间/更新时间/创建用户，校验分类归属后保存，并发送发布消息
+     * 新增文章，设置创建时间/更新时间/创建用户，校验分类归属后保存；
+     * 仅“已发布”文章发送发布通知，草稿不触发
      */
     @Override
     public void add(Article article) {
@@ -50,8 +57,88 @@ public class ArticleServiceImpl implements ArticleService {
         article.setCreateUser(userId);
         checkCategoryOwnership(article.getCategoryId(), userId);
         articleMapper.add(article);
-        // 异步发送文章发布消息
-        articleMessageService.sendArticlePublish(article);
+        // 草稿不是发布行为，只有已发布文章才发送发布通知
+        if ("已发布".equals(article.getState())) {
+            articleMessageService.sendArticlePublish(article);
+        }
+    }
+
+    /**
+     * 获取分类名称，优先读缓存，未命中时远程查询并回填缓存；Redis 不可用时直接走远程查询
+     */
+    private String getCategoryName(Integer categoryId) {
+        if (categoryId == null) {
+            return null;
+        }
+        String key = CacheKeys.CATEGORY_NAME + categoryId;
+        try {
+            String cached = stringRedisTemplate.opsForValue().get(key);
+            if (cached != null) {
+                return cached;
+            }
+        } catch (Exception e) {
+            // Redis 不可用时回退到远程查询，不阻塞主流程
+        }
+        if (categoryFeignClient == null) {
+            return null;
+        }
+        try {
+            Result<Category> result = categoryFeignClient.getCategoryById(categoryId);
+            if (result != null && result.getData() != null) {
+                String name = result.getData().getCategoryName();
+                if (name != null) {
+                    try {
+                        stringRedisTemplate.opsForValue()
+                                .set(key, name, CacheKeys.NAME_CACHE_SECONDS, TimeUnit.SECONDS);
+                    } catch (Exception e) {
+                        // 缓存写入失败不影响返回结果
+                    }
+                }
+                return name;
+            }
+        } catch (Exception e) {
+            // 远程调用失败时返回空名称
+        }
+        return null;
+    }
+
+    /**
+     * 获取作者用户名，优先读缓存，未命中时远程查询并回填缓存
+     */
+    private String getAuthorName(Integer userId) {
+        if (userId == null) {
+            return null;
+        }
+        String key = CacheKeys.USER_NAME + userId;
+        try {
+            String cached = stringRedisTemplate.opsForValue().get(key);
+            if (cached != null) {
+                return cached;
+            }
+        } catch (Exception e) {
+            // Redis 不可用时回退到远程查询
+        }
+        if (userFeignClient == null) {
+            return null;
+        }
+        try {
+            Result<User> result = userFeignClient.getUserById(userId);
+            if (result != null && result.getData() != null) {
+                String name = result.getData().getUsername();
+                if (name != null) {
+                    try {
+                        stringRedisTemplate.opsForValue()
+                                .set(key, name, CacheKeys.NAME_CACHE_SECONDS, TimeUnit.SECONDS);
+                    } catch (Exception e) {
+                        // 缓存写入失败不影响返回结果
+                    }
+                }
+                return name;
+            }
+        } catch (Exception e) {
+            // 远程调用失败时返回空名称
+        }
+        return null;
     }
 
     /**
@@ -97,31 +184,11 @@ public class ArticleServiceImpl implements ArticleService {
         PageHelper.startPage(pageNum, pageSize);
         List<Article> as = articleMapper.listPublished(categoryId);
 
-        // 通过 Feign 远程调用分类服务和用户服务，填充分类名称和作者名称
+        // 分类名称与作者名称优先读缓存，减少逐篇远程调用
         if (as != null) {
             for (Article article : as) {
-                // 填充分类名称
-                if (categoryFeignClient != null) {
-                    try {
-                        Result<Category> categoryResult = categoryFeignClient.getCategoryById(article.getCategoryId());
-                        if (categoryResult != null && categoryResult.getData() != null) {
-                            article.setCategoryName(categoryResult.getData().getCategoryName());
-                        }
-                    } catch (Exception e) {
-                        // 远程调用失败时忽略，不阻塞查询
-                    }
-                }
-                // 填充作者名称
-                if (userFeignClient != null && article.getCreateUser() != null) {
-                    try {
-                        Result<User> userResult = userFeignClient.getUserById(article.getCreateUser());
-                        if (userResult != null && userResult.getData() != null) {
-                            article.setAuthorName(userResult.getData().getUsername());
-                        }
-                    } catch (Exception e) {
-                        // 远程调用失败时忽略
-                    }
-                }
+                article.setCategoryName(getCategoryName(article.getCategoryId()));
+                article.setAuthorName(getAuthorName(article.getCreateUser()));
             }
         }
 
@@ -132,24 +199,14 @@ public class ArticleServiceImpl implements ArticleService {
     }
 
     /**
-     * 根据ID查询文章详情，并远程调用填充分类名称
+     * 根据ID查询文章详情，并填充分类名称
      */
     @Override
     public Article findById(Integer id) {
         Article article = articleMapper.findById(id);
-
-        // 通过 Feign 远程调用分类服务，填充分类名称
-        if (article != null && categoryFeignClient != null) {
-            try {
-                Result<Category> categoryResult = categoryFeignClient.getCategoryById(article.getCategoryId());
-                if (categoryResult != null && categoryResult.getData() != null) {
-                    article.setCategoryName(categoryResult.getData().getCategoryName());
-                }
-            } catch (Exception e) {
-                // 远程调用失败时忽略
-            }
+        if (article != null) {
+            article.setCategoryName(getCategoryName(article.getCategoryId()));
         }
-
         return article;
     }
 

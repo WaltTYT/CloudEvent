@@ -121,13 +121,22 @@ public class UserController {
     }
 
     /**
-     * 根据 ID 查询用户（供远程调用）
+     * 根据 ID 查询用户（供文章服务远程补充作者名称）
+     * 该接口不校验登录以便服务间调用，因此只返回补名称所需字段，
+     * 不返回邮箱、头像、密码等个人信息
      * @param id 用户 ID
      * @return 用户信息
      */
     @GetMapping("/findById")
     public Result<User> findById(@RequestParam("id") Integer id) {
         User user = userService.findById(id);
+        if (user != null) {
+            user.setPassword(null);
+            user.setEmail(null);
+            user.setUserPic(null);
+            user.setCreateTime(null);
+            user.setUpdateTime(null);
+        }
         return Result.success(user);
     }
 

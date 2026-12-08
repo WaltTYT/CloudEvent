@@ -9,7 +9,7 @@
             <if test="categoryId!=null">
                 and category_id=#{categoryId}
             </if>
-            <if test="state!=null">
+            <if test="state != null and state != ''">
                 and state=#{state}
             </if>
             and create_user=#{userId}

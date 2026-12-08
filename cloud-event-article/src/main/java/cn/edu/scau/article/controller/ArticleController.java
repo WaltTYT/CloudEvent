@@ -26,8 +26,29 @@ import java.util.Map;
 @RequestMapping("/article")
 public class ArticleController {
 
+    private static final int DEFAULT_PAGE_NUM = 1;
+    private static final int DEFAULT_PAGE_SIZE = 10;
+    private static final int MAX_PAGE_SIZE = 100;
+
     @Autowired
     private ArticleService articleService;
+
+    /**
+     * 规范化页码：缺失或非正数时回退为第一页
+     */
+    private static int normalizePageNum(Integer pageNum) {
+        return (pageNum == null || pageNum < 1) ? DEFAULT_PAGE_NUM : pageNum;
+    }
+
+    /**
+     * 规范化每页数量：缺失或非正数时取默认值，超过上限时截断
+     */
+    private static int normalizePageSize(Integer pageSize) {
+        if (pageSize == null || pageSize < 1) {
+            return DEFAULT_PAGE_SIZE;
+        }
+        return Math.min(pageSize, MAX_PAGE_SIZE);
+    }
 
     /**
      * 新增文章
@@ -57,7 +78,8 @@ public class ArticleController {
             @RequestParam(required = false) Integer categoryId,
             @RequestParam(required = false) String state
     ) {
-        PageBean<Article> pb = articleService.list(pageNum, pageSize, categoryId, state);
+        PageBean<Article> pb = articleService.list(
+                normalizePageNum(pageNum), normalizePageSize(pageSize), categoryId, state);
         return Result.success(pb);
     }
 
@@ -74,7 +96,8 @@ public class ArticleController {
     public Result<PageBean<Article>> published(
             Integer pageNum, Integer pageSize,
             @RequestParam(required = false) Integer categoryId) {
-        PageBean<Article> pb = articleService.listPublished(pageNum, pageSize, categoryId);
+        PageBean<Article> pb = articleService.listPublished(
+                normalizePageNum(pageNum), normalizePageSize(pageSize), categoryId);
         return Result.success(pb);
     }
 
